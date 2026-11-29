@@ -298,6 +298,9 @@ export function EntryEditor({ model, id }: { model: string; id?: string }) {
 
           {id && !missing && <SeoPanel model={model} id={id} version={entry.data?.version} />}
           {id && !missing && entry.data && <TranslationsPanel model={model} id={id} version={entry.data.version} />}
+          {id && !missing && model === "form" && <SubmissionsPanel id={id} slug={typeof values.slug === "string" ? values.slug : undefined} />}
+          {id && !missing && model !== "review" && model !== "form" && <ReviewsPanel id={id} version={entry.data?.version} />}
+          {id && !missing && model !== "form" && <RelatedPanel id={id} version={entry.data?.version} />}
 
           {id && (
             <section className="plate side-card">
@@ -692,6 +695,211 @@ function TranslationsPanel({ model, id, version }: { model: string; id: string; 
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+// ---------- related entries, reviews, form submissions ----------
+
+interface Similar { similar: { id: string; model: string; title: string; score: number }[] }
+
+/** Published entries closest in meaning, for internal links, when the vectors module is installed. */
+function RelatedPanel({ id, version }: { id: string; version?: number }) {
+  const { t } = useT();
+  const { has } = useModules();
+  const on = has("vectors");
+  const data = useApi(() => (on ? cms.call<Similar>("vectors.similar", { id, limit: 5 }) : Promise.resolve(undefined)), [on, id, version]);
+  if (!on || data.error || !data.data) return null;
+  return (
+    <section className="plate side-card">
+      <h3><Icon name="related" size={16} /> {t("rel.title")}</h3>
+      {data.data.similar.length ? (
+        <ul className="rel-list">
+          {data.data.similar.map((s) => (
+            <li key={s.id}>
+              <Link to={`/content/${s.model}/${s.id}`} className="tr-link" title={s.title}>{s.title || s.id}</Link>
+              <span className="muted small rel-score">{Math.round(s.score * 100)}%</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted small">{t("rel.none")}</p>}
+    </section>
+  );
+}
+
+const FLAGS = ["links", "contact", "shouting", "repeat"] as const;
+type Flag = (typeof FLAGS)[number];
+interface ReviewSummary { count: number; average: number | null; distribution: Record<string, number> }
+interface QueuedReview { id: string; rating: number; title: string | null; body: string | null; author: string | null; flags: string[]; at: string }
+
+function Stars({ value }: { value: number }) {
+  return (
+    <span className="stars" role="img" aria-label={`${value}/5`}>
+      {[1, 2, 3, 4, 5].map((n) => <span key={n} className={n <= Math.round(value) ? "on" : ""} aria-hidden="true">★</span>)}
+    </span>
+  );
+}
+
+/** Rating and reviews waiting for a decision, on any entry people can review. */
+function ReviewsPanel({ id, version }: { id: string; version?: number }) {
+  const { t } = useT();
+  const toast = useToast();
+  const { has } = useModules();
+  const on = has("reviews");
+  const summary = useApi(() => (on ? cms.call<ReviewSummary>("reviews.list", { target: id, limit: 1 }) : Promise.resolve(undefined)), [on, id, version]);
+  const queue = useApi(() => (on ? cms.call<{ total: number; reviews: QueuedReview[] }>("reviews.queue", { target: id, limit: 5 }) : Promise.resolve(undefined)), [on, id, version]);
+  const [busy, setBusy] = useState<string | null>(null);
+  useLive(
+    (e) => (e.event === "review.submitted" && e.payload?.target === id) || (e.event === "changeset.merged" && (e.payload?.entries ?? []).some((x: { model: string }) => x.model === "review")),
+    () => {
+      summary.reload();
+      queue.reload();
+    },
+  );
+  if (!on || summary.error || !summary.data) return null;
+  const s = summary.data;
+  const decide = async (r: QueuedReview, status: "approved" | "rejected" | "spam") => {
+    setBusy(`${r.id}:${status}`);
+    try {
+      await cms.model("review").draft({ id: r.id, status });
+      const res = await cms.submit(`Review ${r.id}: ${status}`);
+      toast(res.status === "merged" ? t(`rev.done.${status}`) : t("rev.sent"));
+      summary.reload();
+      queue.reload();
+    } catch (e) {
+      toast(errorMessage(e), "gate");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="plate side-card">
+      <h3><Icon name="star" size={16} /> {t("rev.title")}</h3>
+      {s.count ? (
+        <>
+          <div className="rev-score">
+            <span className="seo-num">{s.average?.toFixed(1)}</span>
+            <div><Stars value={s.average ?? 0} /><div className="muted small">{t("rev.count", { n: s.count })}</div></div>
+          </div>
+          <ul className="rev-bars" aria-label={t("rev.distribution")}>
+            {[5, 4, 3, 2, 1].map((n) => (
+              <li key={n}>
+                <span className="small">{n}</span>
+                <div className="meter grow"><motion.span className="meter-human" initial={{ width: 0 }} animate={{ width: `${(100 * (s.distribution[n] ?? 0)) / s.count}%` }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} /></div>
+                <span className="muted small rev-n">{s.distribution[n] ?? 0}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : <p className="muted small">{t("rev.none")}</p>}
+      {!!queue.data?.reviews.length && (
+        <>
+          <p className="small"><strong>{t("rev.waiting", { n: queue.data.total })}</strong></p>
+          <ul className="rev-queue">
+            <AnimatePresence initial={false}>
+              {queue.data.reviews.map((r) => (
+                <motion.li key={r.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }}>
+                  <div className="row"><Stars value={r.rating} /><span className="muted small">{r.author || t("rev.anonymous")} · <TimeAgo at={r.at} /></span></div>
+                  {r.title && <strong className="small">{r.title}</strong>}
+                  {r.body && <p className="small rev-body">{r.body}</p>}
+                  {!!r.flags.length && <div className="row">{r.flags.map((f) => <Pill key={f} tone="mod">{FLAGS.includes(f as Flag) ? t(`rev.flag.${f as Flag}`) : f}</Pill>)}</div>}
+                  <div className="rev-actions">
+                    <Button tone="approve" icon="check" busy={busy === `${r.id}:approved`} onClick={() => decide(r, "approved")}>{t("rev.approve")}</Button>
+                    <Button tone="quiet" busy={busy === `${r.id}:rejected`} onClick={() => decide(r, "rejected")}>{t("rev.reject")}</Button>
+                    <Button tone="quiet" busy={busy === `${r.id}:spam`} onClick={() => decide(r, "spam")}>{t("rev.spam")}</Button>
+                  </div>
+                </motion.li>
+              ))}
+            </AnimatePresence>
+          </ul>
+        </>
+      )}
+      <Link to="/content/review" className="small">{t("rev.all")}</Link>
+    </section>
+  );
+}
+
+type SubStatus = "new" | "read" | "done" | "spam";
+interface Sub { id: string; data: Record<string, unknown>; status: SubStatus; at: string; page?: string }
+
+/** Submissions of this form: newest first, open one to read it, mark, delete, export. */
+function SubmissionsPanel({ id, slug }: { id: string; slug?: string }) {
+  const { t } = useT();
+  const toast = useToast();
+  const { has } = useModules();
+  const on = has("forms");
+  const data = useApi(() => (on ? cms.call<{ total: number; counts: Record<SubStatus, number>; submissions: Sub[] }>("forms.submissions", { form: id, limit: 10 }) : Promise.resolve(undefined)), [on, id]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  useLive((e) => e.event === "form.submitted" && e.payload?.form === id, () => data.reload());
+  if (!on || data.error || !data.data) return null;
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      data.reload();
+    } catch (e) {
+      toast(errorMessage(e), "gate");
+    }
+  };
+  const toggle = (s: Sub) => {
+    setOpen(open === s.id ? null : s.id);
+    setConfirming(null);
+    if (s.status === "new") run(() => cms.call("forms.mark", { ids: [s.id], status: "read" }));
+  };
+  const exportCsv = () =>
+    run(async () => {
+      const r = await cms.call<{ filename: string; csv: string }>("forms.export", { form: id });
+      const url = URL.createObjectURL(new Blob([r.csv], { type: "text/csv;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = r.filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  const summary = (s: Sub) => Object.values(s.data).filter((v) => typeof v === "string" && v).slice(0, 2).join(" · ") || s.id;
+  const { counts } = data.data;
+  return (
+    <section className="plate side-card">
+      <h3><Icon name="form" size={16} /> {t("sub.title")}</h3>
+      <div className="row">
+        <Pill tone={counts.new ? "core" : "adapt"}>{t("sub.new", { n: counts.new })}</Pill>
+        <span className="muted small">{t("sub.total", { n: data.data.total })}</span>
+      </div>
+      {data.data.submissions.length ? (
+        <ul className="sub-list">
+          {data.data.submissions.map((s) => (
+            <li key={s.id} className={`sub-${s.status}`}>
+              <button className="sub-row" onClick={() => toggle(s)} aria-expanded={open === s.id}>
+                <span className="sub-main">{summary(s)}</span>
+                <span className="muted small"><TimeAgo at={s.at} />{s.status !== "new" && s.status !== "read" ? ` · ${t(`sub.status.${s.status}`)}` : ""}</span>
+              </button>
+              <AnimatePresence initial={false}>
+                {open === s.id && (
+                  <motion.div className="sub-detail" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
+                    <dl className="sub-fields">
+                      {Object.entries(s.data).map(([k, v]) => (
+                        <div key={k} className="sub-field"><dt>{humanize(k)}</dt><dd>{typeof v === "boolean" ? (v ? t("sub.yes") : t("sub.no")) : String(v)}</dd></div>
+                      ))}
+                    </dl>
+                    {s.page && <p className="muted small sub-page">{s.page}</p>}
+                    <div className="row">
+                      {s.status !== "done" && <Button tone="quiet" icon="check" onClick={() => run(() => cms.call("forms.mark", { ids: [s.id], status: "done" }))}>{t("sub.done")}</Button>}
+                      {s.status !== "spam" && <Button tone="quiet" onClick={() => run(() => cms.call("forms.mark", { ids: [s.id], status: "spam" }))}>{t("sub.spam")}</Button>}
+                      {confirming === s.id
+                        ? <Button tone="danger" icon="trash" onClick={() => run(() => cms.call("forms.delete", { ids: [s.id] }))}>{t("sub.deleteForGood")}</Button>
+                        : <Button tone="quiet" icon="trash" className="danger-text" onClick={() => setConfirming(s.id)}>{t("sub.delete")}</Button>}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted small">{t("sub.none")}</p>}
+      <div className="row">
+        {!!data.data.total && <Button tone="quiet" icon="download" onClick={exportCsv}>{t("sub.export")}</Button>}
+        {slug && <a className="small" href={`/forms/${slug}/embed`} target="_blank" rel="noreferrer">{t("sub.preview")}</a>}
+      </div>
     </section>
   );
 }

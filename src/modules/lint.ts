@@ -133,7 +133,8 @@ export function lint(opts: LintOptions = {}) {
     description: "Content checks on every change: placeholders left in drafts block; filler phrases, long sentences, empty headings, missing alt text and dead links go to the reviewer.",
     uses: opts.models ?? ["*"],
     checks: {
-      text: (input) => lintEntry(input, opts),
+      // Records written by modules from what visitors send (orders, reviews) aren't the site's own writing.
+      text: (input) => (opts.models || !input.model.agent?.can || input.model.agent.can.includes("create") ? lintEntry(input, opts) : []),
     },
   });
 }

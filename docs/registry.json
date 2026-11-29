@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-21",
+  "updated": "2026-11-29",
   "modules": [
     {
       "name": "seo",
@@ -82,6 +82,35 @@
       "tags": [
         "search",
         "full-text"
+      ]
+    },
+    {
+      "name": "vectors",
+      "title": "Vector search",
+      "summary": "Search by meaning, related entries and a duplicate warning; mixes with full-text search in cms.search.",
+      "package": "aicms/modules",
+      "official": true,
+      "author": "AICMS",
+      "homepage": "https://github.com/malkovych/aicms/tree/main/src/modules",
+      "license": "MIT",
+      "provides": [
+        "vectors"
+      ],
+      "requires": [],
+      "uses": [
+        "*"
+      ],
+      "scopes": [
+        "vectors:admin"
+      ],
+      "routes": [],
+      "hooks": [
+        "changeset.merged"
+      ],
+      "tags": [
+        "search",
+        "semantic",
+        "embeddings"
       ]
     },
     {
@@ -173,6 +202,69 @@
         "markdown",
         "files",
         "pull requests"
+      ]
+    },
+    {
+      "name": "forms",
+      "title": "Forms",
+      "summary": "Forms written and reviewed as content; private submissions with export and real deletion.",
+      "package": "aicms/modules",
+      "official": true,
+      "author": "AICMS",
+      "homepage": "https://github.com/malkovych/aicms/tree/main/src/modules",
+      "license": "MIT",
+      "provides": [
+        "forms"
+      ],
+      "requires": [],
+      "uses": [],
+      "scopes": [
+        "forms:submissions",
+        "forms:delete"
+      ],
+      "routes": [
+        "OPTIONS /forms/:slug",
+        "GET /forms/:slug",
+        "GET /forms/:slug/embed",
+        "POST /forms/:slug"
+      ],
+      "hooks": [],
+      "tags": [
+        "forms",
+        "leads"
+      ]
+    },
+    {
+      "name": "reviews",
+      "title": "Reviews",
+      "summary": "Ratings and reviews for any entry, moderated through the Inbox, with averages and schema.org markup.",
+      "package": "aicms/modules",
+      "official": true,
+      "author": "AICMS",
+      "homepage": "https://github.com/malkovych/aicms/tree/main/src/modules",
+      "license": "MIT",
+      "provides": [
+        "reviews"
+      ],
+      "requires": [],
+      "uses": [
+        "*"
+      ],
+      "scopes": [
+        "review:read"
+      ],
+      "routes": [
+        "OPTIONS /reviews/:target",
+        "GET /reviews/:target",
+        "POST /reviews/:target"
+      ],
+      "hooks": [
+        "changeset.merged"
+      ],
+      "tags": [
+        "reviews",
+        "ratings",
+        "commerce"
       ]
     },
     {

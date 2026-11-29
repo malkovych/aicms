@@ -24,6 +24,8 @@ export interface SeoIssue {
 }
 
 const slugField = (m: Model) => Object.entries(m.fields).find(([, f]) => f.kind === "slug")?.[0];
+/** Has its own page: says so, or has a slug. */
+const isPage = (m: Model) => m.page ?? !!slugField(m);
 const blocksField = (m: Model) => Object.entries(m.fields).find(([, f]) => f.kind === "blocks")?.[0];
 const descriptionOf = (m: Model, d: Record<string, any>): [string | undefined, string] => {
   if (d.seo?.description) return [d.seo.description, "seo.description"];
@@ -85,7 +87,7 @@ const xml = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&g
 
 /** SEO checks for agents and people, plus sitemap.xml and robots.txt. */
 export function seo(opts: SeoOptions = {}) {
-  const audited = (c: ModuleContext) => c.models().filter((m) => (opts.models ? opts.models.includes(m.name) : !!slugField(m)));
+  const audited = (c: ModuleContext) => c.models().filter((m) => (opts.models ? opts.models.includes(m.name) : isPage(m)));
   const pathOf = (model: Model, e: Record<string, unknown> & { id: string; locale: string }) => {
     if (opts.path) return opts.path(model.name, e);
     const slug = slugField(model) ? e[slugField(model)!] : undefined;
@@ -108,7 +110,7 @@ export function seo(opts: SeoOptions = {}) {
         : {
             // Errors and warnings from the audit, for the fields this change touches. Tips stay in seo.audit.
             audit: ({ model, data, op, changed }) => {
-              if (opts.models ? !opts.models.includes(model.name) : !slugField(model)) return [];
+              if (opts.models ? !opts.models.includes(model.name) : !isPage(model)) return [];
               return auditEntry(model, data)
                 .issues.filter((i) => i.level !== "tip" && (op === "create" || !i.field || changed.includes(i.field.split(".")[0])))
                 .map((i) => ({ level: "warning" as const, field: i.field, message: `SEO: ${i.message}` }));

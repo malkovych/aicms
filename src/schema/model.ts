@@ -21,6 +21,8 @@ export interface Model<N extends string = string, F extends Fields = Fields> {
   readonly description?: string;
   readonly fields: F;
   readonly agent?: ModelAgentOptions;
+  /** Entries have their own page on the site, so the seo module audits them and lists them in sitemap.xml. Default: models with a slug field. */
+  readonly page?: boolean;
 }
 
 /** The shape of an entry's data, inferred from the model. */

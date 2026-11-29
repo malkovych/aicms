@@ -33,7 +33,8 @@ import {
 } from "./briefs.ts";
 import { AicmsError } from "./errors.ts";
 import { catalog } from "../modules/catalog.ts";
-import type { SearchService } from "../modules/search.ts";
+import type { SearchHit, SearchService } from "../modules/search.ts";
+import type { VectorService } from "../modules/vectors.ts";
 import { installFromCatalog } from "./install.ts";
 import { loadRegistry } from "../registry.ts";
 import { join } from "node:path";
@@ -145,47 +146,26 @@ export function coreActions(): RegisteredAction[] {
     },
     {
       name: "cms.search",
-      description: "Full-text search across the models you can read. Returns ids and short snippets; fetch full entries with <model>_get.",
+      description: "Search across the models you can read: by words, and by meaning when the vectors module is installed. Returns ids and short snippets; fetch full entries with <model>_get.",
       readOnly: true,
       visible: () => true,
       schema: () =>
         z.strictObject({
           query: z.string().min(2),
           model: z.string().optional(),
+          locale: z.string().optional(),
           limit: z.number().int().min(1).max(50).optional().describe("Default 10"),
         }),
-      async run(input: { query: string; model?: string; limit?: number }, { actor, kernel: k }) {
-        const models = [...k.models.values()].filter((m) => modelPermissions(actor, m).read && (!input.model || m.name === input.model));
+      async run(input: { query: string; model?: string; locale?: string; limit?: number }, { actor, kernel: k }) {
+        const models = [...k.models.values()].filter((m) => modelPermissions(actor, m).read && (!input.model || m.name === input.model)).map((m) => m.name);
+        const limit = input.limit ?? 10;
         // A module that provides "search" (e.g. the official search module) answers with ranked results.
         const provider = k.service<SearchService>("search");
-        if (provider) {
-          const hits = await provider.query({ query: input.query, models: models.map((m) => m.name), limit: input.limit ?? 10 });
-          return { query: input.query, ranked: true, hits };
-        }
-        const rows = await k.store.scan(models.map((m) => m.name), 5000);
-        const q = input.query.toLocaleLowerCase();
-        const hits = [];
-        for (const row of rows) {
-          const m = k.models.get(row.model)!;
-          for (const [key, f] of Object.entries(m.fields)) {
-            const raw = row.data[key];
-            if (raw == null) continue;
-            const text = f.kind === "blocks" ? String(projectData(m, { [key]: raw }, "markdown")[key]) : Array.isArray(raw) ? raw.join(", ") : typeof raw === "string" ? raw : "";
-            const at = text.toLocaleLowerCase().indexOf(q);
-            if (at < 0) continue;
-            const start = Math.max(0, at - 50);
-            hits.push({
-              model: row.model,
-              id: row.id,
-              title: displayTitle(m, row.data),
-              field: key,
-              snippet: (start ? "…" : "") + text.slice(start, at + q.length + 70).replace(/\s+/g, " ") + (at + q.length + 70 < text.length ? "…" : ""),
-            });
-            break;
-          }
-          if (hits.length >= (input.limit ?? 10)) break;
-        }
-        return { query: input.query, hits };
+        const words = provider ? await provider.query({ query: input.query, models, locale: input.locale, limit: limit * 2 }) : await scanSearch(k, models, input.query, input.locale, limit * 2);
+        // With the vectors module, meaning counts too: both rankings are fused (reciprocal rank fusion).
+        const meaning = await k.service<VectorService>("vectors")?.query({ query: input.query, models, locale: input.locale, limit: limit * 2, anonymous: actor.kind === "public" });
+        if (!meaning) return { query: input.query, ...(provider ? { ranked: true } : {}), hits: words.slice(0, limit) };
+        return { query: input.query, ranked: true, mode: "hybrid", hits: fuse(words, meaning, limit) };
       },
     },
     {
@@ -513,3 +493,56 @@ export function coreActions(): RegisteredAction[] {
     },
   ];
 }
+
+/** The plain scan behind cms.search when no search module is installed: first matching field per entry. */
+async function scanSearch(k: Kernel, models: string[], query: string, locale: string | undefined, limit: number): Promise<SearchHit[]> {
+  const rows = await k.store.scan(models, 5000);
+  const q = query.toLocaleLowerCase();
+  const hits: SearchHit[] = [];
+  for (const row of rows) {
+    if (locale && row.locale !== locale) continue;
+    const m = k.models.get(row.model)!;
+    for (const [key, f] of Object.entries(m.fields)) {
+      const raw = row.data[key];
+      if (raw == null) continue;
+      const text = f.kind === "blocks" ? String(projectData(m, { [key]: raw }, "markdown")[key]) : Array.isArray(raw) ? raw.join(", ") : typeof raw === "string" ? raw : "";
+      const at = text.toLocaleLowerCase().indexOf(q);
+      if (at < 0) continue;
+      const start = Math.max(0, at - 50);
+      hits.push({
+        model: row.model,
+        id: row.id,
+        locale: row.locale,
+        title: displayTitle(m, row.data),
+        field: key,
+        snippet: (start ? "…" : "") + text.slice(start, at + q.length + 70).replace(/\s+/g, " ") + (at + q.length + 70 < text.length ? "…" : ""),
+        score: 1,
+      });
+      break;
+    }
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/**
+ * Reciprocal rank fusion: an entry scores 1/(60 + rank) in each list it appears in.
+ * `match` says why it was found: the words, the meaning, or both.
+ */
+function fuse(words: SearchHit[], meaning: SearchHit[], limit: number) {
+  const out = new Map<string, SearchHit & { match: "words" | "meaning" | "both" }>();
+  const add = (list: SearchHit[], match: "words" | "meaning") =>
+    list.forEach((h, rank) => {
+      const prev = out.get(h.id);
+      const score = 1 / (60 + rank + 1);
+      if (prev) Object.assign(prev, { score: prev.score + score, match: "both" });
+      else out.set(h.id, { ...h, score, match });
+    });
+  add(words, "words");
+  add(meaning, "meaning");
+  return [...out.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((h) => ({ ...h, score: Math.round(h.score * 10000) / 10000 }));
+}
+

@@ -3,7 +3,7 @@
 > A CMS where AI agents are first-class users and people are the editors and owners.
 > Describe a model once and get REST, MCP tools, an admin and types.
 
-Status: v0.4 · phase 3 works: Postgres, Cloudflare Workers with D1 and R2, real-time presence, a module registry, A2A and commerce, on top of phases 0–2 · [Українською](ARCHITECTURE.uk.md)
+Status: v0.5 · phase 4 works (briefs, content checks, scheduled publishing, ⌘K), and phase 5 has begun: vector search, forms and reviews · [Українською](ARCHITECTURE.uk.md)
 
 ---
 
@@ -65,7 +65,8 @@ There is nothing else to learn.
 │  MODULES        │            │  ADAPTERS                        │
 │  seo, i18n,     │            │  DB: SQLite · Postgres · libSQL  │
 │  media, search, │            │  Media: local · S3 · R2          │
-│  commerce, …    │            │  Vector: sqlite-vec · pgvector   │
+│  commerce, …    │            │  Embeddings: local · OpenAI ·    │
+│                 │            │  Voyage · Ollama · Workers AI    │
 └─────────────────┘            └────────────────────────────────┘
 ```
 
@@ -100,7 +101,7 @@ Six core tables, however many models you have:
 | `media` | files, metadata, alt text |
 | `tokens` | agent tokens, stored only as SHA-256 hashes |
 
-Fields marked `indexed: true` or `unique: true` get expression indexes (`json_extract(data, '$.slug')` in SQLite, `data->'slug'` on Postgres JSONB). Modules keep small values in a `kv` table; the search module keeps its own term index.
+Fields marked `indexed: true` or `unique: true` get expression indexes (`json_extract(data, '$.slug')` in SQLite, `data->'slug'` on Postgres JSONB). Modules keep small values in a `kv` table; the search module keeps its own term index. The vectors module keeps its passages and vectors in `kv` too and searches them in memory, so it needs no database extension and runs the same on SQLite, Postgres and D1. Form submissions also live in `kv`, not in `entries`: deleting one deletes it, while entries keep every version.
 
 One `Store` interface, three adapters, and the whole test suite runs on each:
 
@@ -181,7 +182,7 @@ The `agent` block is the key difference from classic CMSs: instructions for agen
 ### 6.1 Anatomy
 
 ```ts
-// modules/reviews/module.ts
+// modules/reviews/module.ts: a simpler version of the official reviews module
 import { defineModule, defineModel, field, action } from "aicms"
 
 export default defineModule({
@@ -227,7 +228,7 @@ A module may also have:
 | options | modules are usually factories: `seo({ siteUrl })` | `aicms.config.ts` |
 | `setup(ctx)` | runs once at start or install | build an index |
 | `services` | the implementation of a capability in `provides` | `search` answers `cms.search` |
-| `routes` | HTTP routes, `"GET /sitemap.xml"`, with `:params` | `/media/:id/:name` |
+| `routes` | HTTP routes, `"GET /sitemap.xml"`, with `:params`; `OPTIONS` for CORS preflights; the handler gets the caller's `ip` for rate limits | `/media/:id/:name` |
 | `ctx.kv` | small JSON values that belong to the module | translation groups |
 | `ctx.pending(id)` | someone's unpublished draft of an entry | "already waiting for review" |
 | `checks` | content checks on every change to the models the module `uses`: errors block, warnings go to the reviewer | `lint` finds "[insert price]" |
@@ -236,9 +237,9 @@ Everything a module asks for is listed in its manifest (`cms_modules`, `aicms mo
 
 ```bash
 aicms add seo                 # an official module
-aicms add ./modules/reviews   # a local folder
+aicms add ./modules/loyalty   # a local folder
 aicms add @someone/aicms-x    # an npm package (npm install + config)
-aicms module new reviews      # scaffold modules/reviews/module.ts
+aicms module new loyalty      # scaffold modules/loyalty/module.ts
 aicms remove seo              # its data stays in the database
 ```
 
@@ -287,7 +288,17 @@ Added in phase 4:
 
 `seo` also became a check: problems its audit finds in the fields a change touches reach the reviewer as warnings.
 
-Next: `forms` · `reviews` · `redirects` · `analytics`, multi-step workflows built on briefs, vector search and AI image tools.
+Added in phase 5:
+
+| Module | What it gives |
+|---|---|
+| `vectors` | provides `vectors`: entries split into passages and embedded, `cms_search` mixes meaning with words (reciprocal rank fusion, each hit says why it matched), `vectors_similar` for related entries and internal links, and a check that warns the reviewer when a new entry repeats a published one. Embeddings run locally (free, but word-level) or through OpenAI, Voyage, Ollama or Workers AI. Visitors never trigger a paid embedding call unless you allow it. |
+| `forms` | forms are entries: an agent drafts one, its questions are checked (types, duplicates, sensitive data), a person publishes it. Then `/forms/<slug>` serves the questions as JSON, a page that works without JavaScript, and takes JSON or plain form posts with a honeypot, a time trap and a rate limit. Submissions stay private (`forms:submissions`), go to webhooks as `form.submitted`, export to CSV, and can be deleted for good or after `keepDays`. |
+| `reviews` | ratings and reviews of any public entry at `/reviews/<id>`: they wait as pending, with signals (links, contact details, all caps, repeats); moderation is a `review_draft` that goes through the Inbox like any change, and a check warns when an honest negative review is about to be hidden. Averages, the 1–5 distribution and schema.org markup for the entry's page. Reviewers' emails, if collected, are for the site owner only. |
+
+Models can say whether their entries are pages (`page: false` keeps forms out of the sitemap and SEO audit), and `lint` leaves alone what modules record from visitors (orders, reviews).
+
+Next: `redirects` · `analytics`, multi-step workflows built on briefs and AI image tools.
 
 ### 6.4 Agents proposing modules
 An agent may propose installing a module. The proposal arrives in Inbox as a changeset of a special kind, listing the scopes and models the module asks for. A person with the `modules:install` scope installs it from the Inbox (`cms_propose_module`, then Approve); agents never install code themselves. A declined proposal is closed, not reopened.
@@ -318,7 +329,7 @@ An agent only sees what its scopes allow. MCP tool names use underscores (`post_
 | Tool | Action | What it does |
 |---|---|---|
 | `cms_describe` | `cms.describe` | models, fields, guides, the agent's own scopes and review mode |
-| `cms_search` | `cms.search` | full-text search across readable models |
+| `cms_search` | `cms.search` | search across readable models: by words, and by meaning too when the vectors module is installed |
 | `<model>_list` | `<model>.list` | filter by indexed fields, select fields, paginate |
 | `<model>_get` | `<model>.get` | one entry by `id` or by a unique field such as `slug`; `drafts: true` includes your unpublished changes |
 | `<model>_draft` | `<model>.draft` | create or change an entry inside the agent's changeset |
@@ -381,6 +392,8 @@ Added in phase 2: **Media** (a library with drag-and-drop upload and alt text), 
 Added in phase 3: **presence**. The editor shows who else is on an entry, people and agents (an agent drafting a change appears as editing it), and warns when someone else's draft of it would conflict.
 
 Added in phase 4: **Briefs** (write work for agents, answer their questions in the notes), a **Scheduled** tab and check warnings in **Inbox**, "Schedule…" in Inbox and in the editor, and **⌘K**: a command palette for pages, models, new entries and briefs, with full-text search over entries.
+
+Added in phase 5: panels beside each entry for **related entries** (vectors), **reviews** with one-click decisions (reviews), and a form's **submissions**: read, mark, delete, export to CSV (forms).
 
 Next: plain-language commands in ⌘K (“find posts without a cover” → `post.list` with a filter), co-editing with Yjs, a block editor beside the frontend's live preview, and roles for people other than the owner.
 
@@ -456,6 +469,7 @@ Deployment modes:
 | **2. Lego** ✓ | module SDK, `aicms add`, official modules (seo, i18n, media, search, git-sync), agents propose modules via Inbox, GraphQL, Nuxt and SvelteKit | the ecosystem starts growing |
 | **3. Scale** ✓ | Postgres and edge, real-time presence, module registry, A2A, commerce | production for shops and media |
 | **4. Workflows** ✓ | briefs for agents, content checks and the lint module, review rules, scheduled publishing, ⌘K in Studio, `create-aicms` and a release pipeline for npm and PyPI | a team of agents works from briefs, a person approves and plans |
+| **5. Visitors** (in progress) | vector search, forms, reviews; next: redirects, analytics | the site answers people back, and agents find what already exists |
 
 ## 13. Decisions
 

@@ -322,7 +322,7 @@ svg.dg{display:block;width:100%;height:auto;min-width:760px;color:var(--ink);fon
 .cmp thead th:nth-child(3){color:var(--core);border-radius:12px 12px 0 0}
 
 /* roadmap */
-.road{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.road{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .ph{padding:22px;display:grid;gap:10px;align-content:start}
 .ph .n{font-family:var(--f-mono);font-size:12px;color:var(--core);letter-spacing:.06em;text-transform:uppercase}
 .ph ul{margin:0;padding-left:18px;color:var(--muted);font-size:14px;display:grid;gap:4px}

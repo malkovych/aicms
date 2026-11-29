@@ -260,8 +260,9 @@ export function createApp(k: Kernel, opts: AppOptions = {}): Hono<Env> {
     const mod = k.modules.find((m) => m.name === hit.route.module)!;
     const actor = c.get("actor");
     const started = Date.now();
-    const res = await hit.route.handler({ request: c.req.raw, url, params: hit.params, ctx: moduleContext(k, mod, actor, c.get("gate")) });
-    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+    const ip = c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0].trim() ?? (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
+    const res = await hit.route.handler({ request: c.req.raw, url, params: hit.params, ip, ctx: moduleContext(k, mod, actor, c.get("gate")) });
+    if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.method !== "OPTIONS") {
       await k.store.logEvent({ at: new Date().toISOString(), actor: actor.id, gate: c.get("gate"), action: `${hit.route.method} ${hit.route.path}`, ok: res.ok, ms: Date.now() - started }).catch(() => {});
     }
     return res;

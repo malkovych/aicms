@@ -65,7 +65,7 @@ test("registry: valid, in sync with the official modules, searchable, permission
   // A file registry with a community module, cached, then read offline.
   const dir = mkdtempSync(join(tmpdir(), "aicms-reg-"));
   const file = join(dir, "registry.json");
-  const community = { name: "reviews", title: "Reviews", summary: "Product reviews with moderation by agents.", package: "@someone/aicms-reviews", author: "someone", license: "MIT", provides: ["reviews"], requires: [], uses: ["product"], scopes: ["reviews:moderate"], routes: [], hooks: [], tags: ["commerce"] };
+  const community = { name: "loyalty", title: "Loyalty", summary: "Points for repeat customers, spent at checkout.", package: "@someone/aicms-loyalty", author: "someone", license: "MIT", provides: ["loyalty"], requires: [], uses: ["product"], scopes: ["loyalty:manage"], routes: [], hooks: [], tags: ["commerce"] };
   writeFileSync(file, JSON.stringify({ version: 1, updated: "2026-11-19", modules: [...registry.modules, community] }));
   const cache = join(dir, "cache.json");
   assert.equal((await loadRegistry(file, { cacheFile: cache })).modules.length, catalog.length + 1);
@@ -77,8 +77,8 @@ test("registry: valid, in sync with the official modules, searchable, permission
 
   const k = await makeCms({ registry: file });
   const mods: any = await k.call("cms.modules", {}, owner);
-  assert.deepEqual(mods.community.map((m: any) => [m.name, m.install]), [["reviews", "aicms add reviews"]]);
-  await assert.rejects(k.call("cms.propose_module", { module: "reviews", reason: "We sell things and want reviews" }, { actor: k.actor("writer"), gate: "mcp" }), /No module "reviews" in the catalog/, "the server never installs community code");
+  assert.deepEqual(mods.community.map((m: any) => [m.name, m.install]), [["loyalty", "aicms add loyalty"]]);
+  await assert.rejects(k.call("cms.propose_module", { module: "loyalty", reason: "Reward repeat customers" }, { actor: k.actor("writer"), gate: "mcp" }), /No module "loyalty" in the catalog/, "the server never installs community code");
   await k.close();
 });
 

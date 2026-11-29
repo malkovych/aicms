@@ -67,7 +67,7 @@
         <a class="pri" href="https://github.com/malkovych/aicms">View on GitHub</a>
         <a href="https://github.com/malkovych/aicms/blob/main/ARCHITECTURE.md">Read the spec</a>
       </div>
-      <div class="status"><i></i><span>Phase 4 works: briefs for agents, content checks, scheduled publishing and ⌘K in Studio.</span></div>
+      <div class="status"><i></i><span>New in phase 5: search by meaning, forms and reviews. Phase 4 brought briefs, content checks, scheduled publishing and ⌘K.</span></div>
     </div>
 
     <div class="demo" aria-label="One model generates every interface">
@@ -349,7 +349,7 @@ cannot   publish → a person decides in Inbox
 │   ├── <span class="hl">page.ts</span>
 │   └── <span class="hl">product.ts</span>
 ├── modules/          <span class="d"># optional</span>
-│   └── reviews/
+│   └── loyalty/
 │       └── <span class="hl">module.ts</span>
 └── .aicms/           <span class="d"># generated, in .gitignore</span></pre>
         </div>
@@ -379,12 +379,12 @@ wp-config.php  .htaccess  xmlrpc.php</pre>
   db: <span class="f">sqlite</span>(<span class="s">".aicms/data.db"</span>), <span class="c">// or postgres()</span>
   media: <span class="f">local</span>(<span class="s">"uploads"</span>),    <span class="c">// or s3(), r2()</span>
   locales: [<span class="s">"en"</span>, <span class="s">"uk"</span>],
-  modules: [<span class="f">seo</span>(), <span class="f">i18n</span>(), <span class="f">media</span>({ altText: <span class="s">"ai"</span> })],
+  modules: [<span class="f">seo</span>(), <span class="f">vectors</span>(), <span class="f">reviews</span>()],
   agents: {
     writer: { scopes: [<span class="s">"post:draft"</span>], review: <span class="s">"human"</span> },
     seo:    { scopes: [<span class="s">"post:update.seo"</span>], review: <span class="s">"auto"</span> },
     moderator: {
-      scopes: [<span class="s">"reviews:write"</span>],
+      scopes: [<span class="s">"review:update.status"</span>],
       budget: { actionsPerHour: <span class="n">500</span> },
     },
   },
@@ -436,7 +436,7 @@ wp-config.php  .htaccess  xmlrpc.php</pre>
       <div class="duo">
         <div class="plate note">
           <h3>Capabilities, not packages</h3>
-          <p>The <code>reviews</code> module knows nothing about Stripe or Adyen. It asks for <code>commerce</code>, and <code>commerce</code> asks for <code>payments</code>. Your config decides who provides them.</p>
+          <p>A <code>loyalty</code> module knows nothing about Stripe or Adyen. It asks for <code>commerce</code>, and <code>commerce</code> asks for <code>payments</code>. Your config decides who provides them.</p>
           <table class="caps">
             <thead><tr><th>requires</th><th>who can provide it</th></tr></thead>
             <tbody>
@@ -448,30 +448,35 @@ wp-config.php  .htaccess  xmlrpc.php</pre>
           </table>
         </div>
         <div class="codecard">
-          <div class="filebar"><span class="fname">modules/reviews/module.ts</span><span>the whole module</span></div>
+          <div class="filebar"><span class="fname">modules/loyalty/module.ts</span><span>the whole module</span></div>
 <pre class="code"><span class="k">export default</span> <span class="f">defineModule</span>({
-  name: <span class="s">"reviews"</span>,
+  name: <span class="s">"loyalty"</span>,
   requires: [<span class="s">"commerce"</span>],
-  uses: [<span class="s">"product"</span>], <span class="c">// access to other models is explicit</span>
+  uses: [<span class="s">"order"</span>], <span class="c">// access to other models is explicit</span>
   models: {
-    review: { fields: {
-      product: field.<span class="f">ref</span>(<span class="s">"product"</span>),
-      rating:  field.<span class="f">number</span>({ min: <span class="n">1</span>, max: <span class="n">5</span> }),
-      status:  field.<span class="f">enum</span>([<span class="s">"pending"</span>, <span class="s">"published"</span>]),
+    member: { fields: {
+      email:  field.<span class="f">text</span>({ unique: <span class="n">true</span> }),
+      points: field.<span class="f">number</span>({ min: <span class="n">0</span> }),
+      tier:   field.<span class="f">enum</span>([<span class="s">"silver"</span>, <span class="s">"gold"</span>]),
     }},
   },
   actions: {
-    moderate: <span class="f">action</span>({
-      description: <span class="s">"Approve or reject a review"</span>,
-      scope: <span class="s">"reviews:write"</span>,
-      input: { id: field.<span class="f">id</span>(), ok: field.<span class="f">boolean</span>() },
-      run: ({ input, ctx }) =&gt; ctx.<span class="f">draft</span>(<span class="s">"review"</span>, …),
+    adjust: <span class="f">action</span>({
+      description: <span class="s">"Add or take away points"</span>,
+      scope: <span class="s">"loyalty:write"</span>,
+      input: { id: field.<span class="f">id</span>(), points: field.<span class="f">number</span>() },
+      run: ({ input, ctx }) =&gt; ctx.<span class="f">draft</span>(<span class="s">"member"</span>, …),
     }),
   },
-  on: { <span class="s">"changeset.merged"</span>: notifyModerator },
-  studio: { nav: { label: <span class="s">"Reviews"</span> } },
+  on: { <span class="s">"payment.updated"</span>: addPoints },
+  studio: { nav: { label: <span class="s">"Loyalty"</span> } },
 })</pre>
         </div>
+      </div>
+      <div class="work">
+        <div class="plate note"><span class="sw core"></span><h3>Search by meaning</h3><p>With a model behind it, <code>vectors</code> finds “cheap flights” in a post about budget airfares. <code>cms_search</code> mixes meaning with words, related entries come with a score, and a rewrite of a published post reaches the reviewer flagged. Models: OpenAI, Voyage, Ollama, Workers AI; without one it runs free in-process, matching words only.</p></div>
+        <div class="plate note"><span class="sw human"></span><h3>Forms</h3><p>An agent drafts a form like any entry, a person publishes it, and it takes submissions at <code>/forms/&lt;slug&gt;</code>, with or without JavaScript. Answers stay private, reach your webhooks, export to CSV and delete for good.</p></div>
+        <div class="plate note"><span class="sw mod"></span><h3>Reviews</h3><p>Ratings for any public entry. Moderation is a draft that goes through the Inbox; a person is warned before an honest negative review is hidden. Averages and schema.org markup for the page.</p></div>
       </div>
     </div>
   </section>
@@ -559,7 +564,7 @@ wp-config.php  .htaccess  xmlrpc.php</pre>
           <p>Four kernel tools, four generated per model, plus the Actions of installed modules. A draft tool only lists the fields the agent is allowed to write.</p>
           <table class="toolt">
             <tr><td>cms_describe</td><td>models, fields, guides, examples, available actions</td></tr>
-            <tr><td>cms_search</td><td>full-text search across models</td></tr>
+            <tr><td>cms_search</td><td>search by words, and by meaning with <code>vectors</code></td></tr>
             <tr><td>post_list / post_get</td><td>reads with field selection and pagination</td></tr>
             <tr><td>post_draft</td><td>create or change an entry inside a changeset</td></tr>
             <tr><td>post_delete</td><td>propose deleting an entry</td></tr>
@@ -755,6 +760,7 @@ Snow reflects up to 80% of UV rays.
         <div class="plate ph"><span class="n">Phase 2 · done</span><h3>Lego</h3><ul><li>Module SDK, <code>aicms add</code></li><li>seo, i18n, media, search</li><li>git-sync module</li><li>Agents propose modules via Inbox</li><li>Nuxt, SvelteKit</li></ul><p class="res">The module ecosystem starts growing</p></div>
         <div class="plate ph"><span class="n">Phase 3 · done</span><h3>Scale</h3><ul><li>Postgres and Cloudflare Workers (D1, R2)</li><li>Live presence in Studio</li><li>Module registry, A2A</li><li>Commerce with Stripe or manual payments</li></ul><p class="res">Production for shops and media</p></div>
         <div class="plate ph"><span class="n">Phase 4 · done</span><h3>Workflows</h3><ul><li>Briefs for agents</li><li>Content checks, the lint module</li><li>Review rules</li><li>Scheduled publishing</li><li>⌘K in Studio, <code>create-aicms</code></li></ul><p class="res">A team of agents works from briefs</p></div>
+        <div class="plate ph"><span class="n">Phase 5 · in progress</span><h3>Visitors</h3><ul><li>Search by meaning, mixed with words</li><li>Forms written as content</li><li>Reviews moderated in the Inbox</li><li>Next: redirects, analytics</li></ul><p class="res">The site answers people back</p></div>
       </div>
       <div class="duo">
         <div class="plate note">

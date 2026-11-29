@@ -37,8 +37,12 @@ export interface CheckInput {
 /** A content check: runs on every create and update of the models the module may touch (`uses`). */
 export type CheckFn = (input: CheckInput, ctx: ModuleContext) => CheckFinding[] | void | Promise<CheckFinding[] | void>;
 
-/** An HTTP route a module serves, e.g. `"GET /sitemap.xml"` or `"GET /media/:id/:name"`. */
-export type RouteHandler = (args: { request: Request; url: URL; params: Record<string, string>; ctx: ModuleContext }) => Response | Promise<Response>;
+/**
+ * An HTTP route a module serves, e.g. `"GET /sitemap.xml"` or `"GET /media/:id/:name"`.
+ * `ip` is the caller's address when the platform knows it (Cloudflare's header, a proxy's
+ * X-Forwarded-For, or the socket on Node), for rate limits; never store it.
+ */
+export type RouteHandler = (args: { request: Request; url: URL; params: Record<string, string>; ip?: string; ctx: ModuleContext }) => Response | Promise<Response>;
 
 export interface ModuleDef {
   readonly kind: "module";
@@ -76,7 +80,7 @@ export function defineModule(def: Omit<ModuleDef, "kind">): ModuleDef {
     if (!/^[a-z][a-z0-9_]*$/.test(key)) throw new Error(`Action "${def.name}.${key}" must be snake_case`);
   }
   for (const route of Object.keys(def.routes ?? {})) {
-    if (!/^(GET|POST|PUT|PATCH|DELETE|HEAD) \/\S*$/.test(route)) throw new Error(`Route "${route}" in module "${def.name}" must look like "GET /path"`);
+    if (!/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S*$/.test(route)) throw new Error(`Route "${route}" in module "${def.name}" must look like "GET /path"`);
   }
   for (const key of Object.keys(def.checks ?? {})) {
     if (!/^[a-z][a-z0-9-]*$/.test(key)) throw new Error(`Check "${def.name}/${key}" must be lowercase letters, digits and hyphens`);
@@ -111,7 +115,7 @@ export interface ModuleContext {
   entry(id: string): Promise<{ id: string; model: string; locale: string; version: number; updatedAt: string; data: Record<string, unknown> } | null>;
   get(model: string, id: string): Promise<(Record<string, unknown> & { id: string }) | null>;
   find(model: string, field: string, value: unknown): Promise<(Record<string, unknown> & { id: string }) | null>;
-  list(model: string, q?: { where?: Record<string, unknown>; limit?: number; offset?: number; locale?: string }): Promise<{ items: (Record<string, unknown> & { id: string; locale: string; updatedAt: string })[]; total: number }>;
+  list(model: string, q?: { where?: Record<string, unknown>; order?: { field: string; desc?: boolean }; limit?: number; offset?: number; locale?: string }): Promise<{ items: (Record<string, unknown> & { id: string; locale: string; updatedAt: string })[]; total: number }>;
   draft(model: string, data: Record<string, unknown>): ReturnType<typeof draftEntry>;
   remove(model: string, id: string): ReturnType<typeof deleteEntry>;
   submit(note?: string): ReturnType<typeof submitChangeset>;
@@ -193,7 +197,7 @@ export function moduleContext(k: Kernel, mod: ModuleDef, actor: Actor, gate: Gat
     },
     async list(name, q = {}) {
       const m = model(name);
-      const res = await s.list({ model: name, locale: q.locale, where: q.where, arrayFields: arrayFieldsOf(m), limit: q.limit ?? 50, offset: q.offset ?? 0 });
+      const res = await s.list({ model: name, locale: q.locale, where: q.where, order: q.order ? { field: q.order.field, desc: !!q.order.desc } : null, arrayFields: arrayFieldsOf(m), limit: q.limit ?? 50, offset: q.offset ?? 0 });
       return { items: res.items.map((e) => shape(m, e)!), total: res.total };
     },
     draft: (name, data) => draftEntry(k, actor, model(name), data, { trusted: true }),

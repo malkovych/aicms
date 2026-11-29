@@ -59,6 +59,10 @@ const PATHS: Record<string, string> = {
   send: "M4 12l16-8-6 16-3-7z",
   warn: "M12 8v5M12 16.5h.01M12 3l9.5 17h-19z",
   command: "M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z",
+  star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
+  form: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h4",
+  related: "M3.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15.5 6a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15.5 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; size?: number }) {

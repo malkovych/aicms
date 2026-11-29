@@ -7,7 +7,7 @@
       autoAdded: function (p, m, r) { return "+ " + p + ": added automatically because " + m + " requires " + r; },
       off: ": removed",
       alsoOff: function (m, r) { return "− " + m + ": also removed because it requires " + r; },
-      hint: "Try Reviews: it requires commerce, and commerce requires payments.",
+      hint: "Try DHL: it requires commerce, and commerce requires payments.",
       nav: ["Content", "Media", "Inbox", "Agents", "Modules"],
       navMod: { forms: "Forms", commerce: "Shop", reviews: "Reviews" },
       shipping: "DHL", payments: { label: "Stripe" }
@@ -18,7 +18,7 @@
       autoAdded: function (p, m, r) { return "+ " + p + ": додано автоматично, бо " + m + " потребує " + r; },
       off: ": вимкнено",
       alsoOff: function (m, r) { return "− " + m + ": теж вимкнено, бо потребує " + r; },
-      hint: "Спробуй Reviews: він потребує commerce, а commerce потребує payments.",
+      hint: "Спробуй «Нову пошту»: вона потребує commerce, а commerce потребує payments.",
       nav: ["Контент", "Медіа", "Вхідні", "Агенти", "Модулі"],
       navMod: { forms: "Форми", commerce: "Магазин", reviews: "Відгуки" },
       shipping: "Нова пошта", payments: { label: "LiqPay" }
@@ -57,11 +57,12 @@
     i18n: { label: "i18n", provides: "i18n", tools: ["i18n_translate", "i18n_missing"] },
     media: { label: "Media", provides: "media", tools: ["media_upload", "media_list", "media_update"] },
     search: { label: "Search", provides: "search", tools: ["search_reindex"] },
-    forms: { label: "Forms", provides: "forms", tools: ["form_submissions", "form_export"], nav: "forms" },
+    vectors: { label: "Vectors", provides: "vectors", tools: ["vectors_search", "vectors_similar"] },
+    forms: { label: "Forms", provides: "forms", tools: ["form_draft", "forms_submissions", "forms_export"], nav: "forms" },
     commerce: { label: "Commerce", provides: "commerce", requires: ["payments"], tools: ["product_draft", "order_list", "order_status"], nav: "commerce" },
     payments: { label: T.payments.label, provides: "payments", tools: ["payments_status", "payments_refund"] },
     shipping: { label: T.shipping, provides: "shipping", requires: ["commerce"], tools: ["shipping_quote", "shipping_create_label"] },
-    reviews: { label: "Reviews", provides: "reviews", requires: ["commerce"], tools: ["review_list", "reviews_moderate"], nav: "reviews" }
+    reviews: { label: "Reviews", provides: "reviews", tools: ["reviews_queue", "review_draft"], nav: "reviews" }
   };
   var ORDER = Object.keys(MODS);
   var PROVIDER = { payments: "payments", commerce: "commerce" };
