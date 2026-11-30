@@ -1,6 +1,6 @@
 {
   "name": "create-aicms",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Start an AICMS site: npm create aicms@latest my-site",
   "keywords": [
     "cms",
